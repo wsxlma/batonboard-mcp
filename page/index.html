@@ -263,6 +263,11 @@ h1,h2,h3{margin:0;font-weight:800;letter-spacing:-.02em}
 .line{display:grid;grid-template-columns:54px minmax(0,1fr);gap:12px;padding:13px 0;border-bottom:1px dashed var(--line-soft);transition:opacity .42s cubic-bezier(.22,1.05,.3,1),transform .42s var(--ease-spring)}
 .line:last-child{border-bottom:0}
 .line.wait{opacity:0;transform:translateY(10px)}
+.line .part-wait{visibility:hidden}
+.line .streaming::after{content:"";display:inline-block;width:.48em;height:1em;margin-left:2px;vertical-align:-.14em;background:var(--cobalt);animation:streamCaret 1s steps(1) infinite}
+.line .call.streaming::after{background:var(--baton)}
+@keyframes streamCaret{50%{opacity:0}}
+@media (prefers-reduced-motion: reduce){.line .streaming::after{display:none}}
 .line .who{font-family:var(--mono);font-size:.72rem;padding-top:3px;white-space:nowrap}
 .line.you .who{color:var(--ink);font-weight:700}
 .line.lead .who{color:var(--cobalt);font-weight:700}
@@ -610,7 +615,7 @@ h1,h2,h3{margin:0;font-weight:800;letter-spacing:-.02em}
 
       <figure class="dialog" id="agentDialog" aria-labelledby="agentDialogTitle">
         <figcaption class="dialog-head">
-          <span class="dialog-flag">模拟示例</span>
+          <span class="dialog-flag">模拟示例 · 流式播放</span>
           <span class="dialog-title" id="agentDialogTitle">一单活从派到收，在对话框里长这样</span>
           <button class="replay" id="dialogReplay" type="button">重播</button>
         </figcaption>
@@ -1033,33 +1038,177 @@ python admin.py approve 1 --global</code></pre>
     } catch (err) { /* 静默失败：用户可手动选择 */ }
   }
 
-  /* ---------- 4. 一轮工作流的对话：重播 ---------- */
+  /* ---------- 4. 模拟对话：滚到眼前才开始，逐字流式播放 ---------- */
   var dlg = document.getElementById('agentDialog');
   var replayBtn = document.getElementById('dialogReplay');
   if (dlg && replayBtn) {
     var dlgLines = Array.prototype.slice.call(dlg.querySelectorAll('.line'));
-    var dlgTimers = [];
+    var dlgParts = dlgLines.map(function (line) {
+      return Array.prototype.slice.call(line.querySelectorAll('.say, .call, .got')).map(function (el) {
+        var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null);
+        var nodes = [];
+        var total = 0;
+        var n;
+        while ((n = walker.nextNode())) {
+          nodes.push({ node: n, full: n.nodeValue || '' });
+          total += (n.nodeValue || '').length;
+        }
+        return { el: el, nodes: nodes, total: total };
+      });
+    });
+    var dlgRun = 0;
+    var dlgTimer = 0;
     var dlgPlaying = false;
-    var dlgStop = function () {
-      dlgTimers.forEach(clearTimeout);
-      dlgTimers = [];
-      dlgLines.forEach(function (l) { l.classList.remove('wait'); });
+    var dlgArmed = false;
+
+    function sleep(ms) {
+      return new Promise(function (resolve) { setTimeout(resolve, ms); });
+    }
+
+    function resetDialog() {
+      dlgRun++;
+      if (dlgTimer) { clearTimeout(dlgTimer); dlgTimer = 0; }
+      dlgLines.forEach(function (line, i) {
+        line.classList.add('wait');
+        dlgParts[i].forEach(function (part) {
+          part.el.classList.add('part-wait');
+          part.el.classList.remove('streaming');
+          part.el.style.minHeight = '';
+          part.nodes.forEach(function (item) { item.node.nodeValue = item.full; });
+        });
+      });
+    }
+
+    function showDialogInstant() {
+      resetDialog();
+      dlgLines.forEach(function (line) { line.classList.remove('wait'); });
+      dlgParts.forEach(function (parts) {
+        parts.forEach(function (part) {
+          part.el.classList.remove('part-wait');
+          part.el.style.minHeight = '';
+        });
+      });
       dlgPlaying = false;
       replayBtn.textContent = '重播';
-    };
+    }
+
+    function streamPart(part, token) {
+      return new Promise(function (resolve) {
+        if (token !== dlgRun) { resolve(); return; }
+        var el = part.el;
+        var height = el.getBoundingClientRect().height;
+        el.style.minHeight = Math.ceil(height) + 'px';
+        el.classList.remove('part-wait');
+        part.nodes.forEach(function (item) { item.node.nodeValue = ''; });
+        el.classList.add('streaming');
+        var total = part.total;
+        if (!total) {
+          el.classList.remove('streaming');
+          el.style.minHeight = '';
+          resolve();
+          return;
+        }
+        var isCode = el.classList.contains('call');
+        var charsPerSec = isCode ? 260 : 110;
+        var start = null;
+        function step() {
+          if (token !== dlgRun) { el.classList.remove('streaming'); resolve(); return; }
+          var now = (window.performance && performance.now) ? performance.now() : Date.now();
+          if (start === null) start = now;
+          var shown = Math.min(total, Math.floor((now - start) / 1000 * charsPerSec + 0.5));
+          var left = shown;
+          for (var i = 0; i < part.nodes.length; i++) {
+            var item = part.nodes[i];
+            if (left <= 0) { item.node.nodeValue = ''; continue; }
+            if (left >= item.full.length) {
+              item.node.nodeValue = item.full;
+              left -= item.full.length;
+            } else {
+              item.node.nodeValue = item.full.slice(0, left);
+              left = 0;
+            }
+          }
+          if (shown >= total) {
+            el.classList.remove('streaming');
+            el.style.minHeight = '';
+            resolve();
+            return;
+          }
+          dlgTimer = setTimeout(step, 16);
+        }
+        dlgTimer = setTimeout(step, 0);
+      });
+    }
+
+    async function playDialog(token) {
+      dlgPlaying = true;
+      replayBtn.textContent = '停止';
+      await sleep(240);
+      for (var i = 0; i < dlgLines.length; i++) {
+        if (token !== dlgRun) return;
+        dlgLines[i].classList.remove('wait');
+        await sleep(180);
+        for (var j = 0; j < dlgParts[i].length; j++) {
+          if (token !== dlgRun) return;
+          await streamPart(dlgParts[i][j], token);
+          if (token !== dlgRun) return;
+          await sleep(dlgParts[i][j].el.classList.contains('got') ? 240 : 180);
+        }
+        await sleep(280);
+      }
+      if (token !== dlgRun) return;
+      dlgPlaying = false;
+      replayBtn.textContent = '重播';
+    }
+
+    function startDialog() {
+      if (reduced.matches) { showDialogInstant(); return; }
+      resetDialog();
+      var token = dlgRun;
+      playDialog(token);
+    }
+
+    function armDialog() {
+      if (dlgArmed) return;
+      dlgArmed = true;
+      startDialog();
+    }
+
     if (reduced.matches) {
+      showDialogInstant();
       replayBtn.hidden = true;
     } else {
+      resetDialog();
+      dlgPlaying = false;
+      replayBtn.textContent = '重播';
       replayBtn.addEventListener('click', function () {
-        if (dlgPlaying) { dlgStop(); return; }
-        dlgLines.forEach(function (l) { l.classList.add('wait'); });
-        dlgPlaying = true;
-        replayBtn.textContent = '停止';
-        dlgLines.forEach(function (l, i) {
-          dlgTimers.push(setTimeout(function () { l.classList.remove('wait'); }, 280 + i * 520));
-        });
-        dlgTimers.push(setTimeout(dlgStop, 280 + dlgLines.length * 520 + 520));
+        if (dlgPlaying) {
+          showDialogInstant();
+        } else {
+          startDialog();
+        }
       });
+      if ('IntersectionObserver' in window) {
+        var dlgObserver = new IntersectionObserver(function (entries) {
+          entries.forEach(function (entry) {
+            if (entry.isIntersecting) {
+              dlgObserver.disconnect();
+              armDialog();
+            }
+          });
+        }, { threshold: 0, rootMargin: '0px 0px -15% 0px' });
+        dlgObserver.observe(dlg);
+      } else {
+        var dlgCheck = function () {
+          var r = dlg.getBoundingClientRect();
+          if (r.top < window.innerHeight * 0.85 && r.bottom > 0) {
+            window.removeEventListener('scroll', dlgCheck);
+            armDialog();
+          }
+        };
+        window.addEventListener('scroll', dlgCheck, { passive: true });
+        dlgCheck();
+      }
     }
   }
 
