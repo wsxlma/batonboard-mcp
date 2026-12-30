@@ -251,7 +251,7 @@ h1,h2,h3{margin:0;font-weight:800;letter-spacing:-.02em}
 .step-panel pre .c{color:#9fb3c8}
 @media (max-width:760px){.step-panel{grid-template-columns:1fr}}
 
-/* 004b 和 Agent 的对话（模拟示例） */
+/* 004b 一轮工作流的对话（模拟示例） */
 .dialog{margin:22px 0 0;border:1px solid var(--ink);background:var(--card)}
 .dialog-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid var(--ink)}
 .dialog-flag{font-family:var(--mono);font-size:.68rem;line-height:1.6;color:var(--ink);background:var(--baton);border:1px solid var(--ink);padding:1px 8px;border-radius:999px;white-space:nowrap}
@@ -260,12 +260,14 @@ h1,h2,h3{margin:0;font-weight:800;letter-spacing:-.02em}
 .replay:hover{background:var(--ink);border-color:var(--ink);color:var(--paper)}
 .replay:active{transform:scale(.94)}
 .lines{list-style:none;margin:0;padding:4px 16px 10px}
-.line{display:grid;grid-template-columns:46px minmax(0,1fr);gap:12px;padding:13px 0;border-bottom:1px dashed var(--line-soft);transition:opacity .42s cubic-bezier(.22,1.05,.3,1),transform .42s var(--ease-spring)}
+.line{display:grid;grid-template-columns:54px minmax(0,1fr);gap:12px;padding:13px 0;border-bottom:1px dashed var(--line-soft);transition:opacity .42s cubic-bezier(.22,1.05,.3,1),transform .42s var(--ease-spring)}
 .line:last-child{border-bottom:0}
 .line.wait{opacity:0;transform:translateY(10px)}
 .line .who{font-family:var(--mono);font-size:.72rem;padding-top:3px;white-space:nowrap}
 .line.you .who{color:var(--ink);font-weight:700}
-.line.agent .who{color:var(--cobalt);font-weight:600}
+.line.lead .who{color:var(--cobalt);font-weight:700}
+.line.worker .who{color:var(--ink-2);font-weight:700}
+.line.verify .who{color:#8f6a00;font-weight:700}
 .line .say{margin:0;font-size:.93rem;line-height:1.65}
 .line.you .say{font-weight:600}
 .call{margin:8px 0 0;background:var(--ink);color:#e9eee8;padding:8px 12px;border-radius:3px;overflow-x:auto;font-size:.73rem;line-height:1.6;white-space:nowrap}
@@ -607,39 +609,68 @@ h1,h2,h3{margin:0;font-weight:800;letter-spacing:-.02em}
       <figure class="dialog" id="agentDialog" aria-labelledby="agentDialogTitle">
         <figcaption class="dialog-head">
           <span class="dialog-flag">模拟示例</span>
-          <span class="dialog-title" id="agentDialogTitle">同一场交接，在对话框里长这样</span>
+          <span class="dialog-title" id="agentDialogTitle">一单活从派到收，在对话框里长这样</span>
           <button class="replay" id="dialogReplay" type="button">重播</button>
         </figcaption>
         <ol class="lines">
           <li class="line you">
             <span class="who">你</span>
-            <p class="say">继续上次的活，能不动接口就别动。</p>
+            <p class="say">搜索缓存会串数据，把这块修一下——能不动公开接口就别动。</p>
           </li>
-          <li class="line agent">
-            <span class="who">Agent</span>
-            <p class="say">先开工，看看上一棒留了什么。</p>
-            <pre class="call"><code>session_open(agent_id="coder-3", role="coder")</code></pre>
-            <p class="got">拿到交接卡：上一棒把搜索接完，缓存失效留了个坑；next_actions 3 条，last_seq 128。</p>
+          <li class="line lead">
+            <span class="who">主控</span>
+            <p class="say">先开工，看项目卡和上一棒留的交接卡，再定方案。我不碰代码。</p>
+            <pre class="call"><code>session_open(agent_id="lead-01", role="lead")</code></pre>
+            <p class="got">拿到蒸馏包和 repo_facts：缓存 key 没带 scope。方案定为 key 加 scope 前缀，公开接口不动；写成一条 decision。</p>
           </li>
-          <li class="line agent">
-            <span class="who">Agent</span>
-            <p class="say">领了 #17「补缓存失效单测」，先复现再修。</p>
+          <li class="line lead">
+            <span class="who">主控</span>
+            <p class="say">方案上板，拆成任务单——谁来做是 Worker 的事。</p>
+            <pre class="call"><code>event_append(handle, type="decision", body="缓存 key 统一加 scope 前缀；公开接口不动")</code></pre>
+            <pre class="call"><code>task_create(handle, title="补缓存失效单测并修复", acceptance="…", priority=1) <span class="arrow">→</span> #17 · TODO</code></pre>
+            <p class="got">任务板多了 #17（P1）；验收标准写清 3 条，等 Worker 来领。</p>
+          </li>
+          <li class="line worker">
+            <span class="who">Worker</span>
+            <p class="say">我领 #17，只盯这一张单。</p>
+            <pre class="call"><code>session_open(agent_id="worker-01", role="worker")</code></pre>
             <pre class="call"><code>task_claim(handle) <span class="arrow">→</span> #17 · CLAIMED · 租约 12h</code></pre>
+            <p class="got">开工包自动带上了主控的 decision 和 3 条验收标准，不用问人。</p>
           </li>
-          <li class="line agent">
-            <span class="who">Agent</span>
-            <p class="say">修好了。写了一条 decision，然后一次收工。</p>
-            <pre class="call"><code>event_append(type="decision", body="缓存 key 统一加 scope 前缀")</code></pre>
+          <li class="line worker">
+            <span class="who">Worker</span>
+            <p class="say">复现了，修好了，单测过。写一条 decision，一次收工。</p>
+            <pre class="call"><code>event_append(handle, type="decision", body="key 拼成 scope:term，旧 key 一次性失效")</code></pre>
             <pre class="call"><code>task_finish(handle, result_ref="a1b2c3d", summary="…", messages=[…]) <span class="arrow">→</span> DONE</code></pre>
-            <p class="got">门禁通过：交接卡、对话、decision、蒸馏包已写入，任务板 #17 变 DONE。</p>
+            <p class="got">门禁通过：#17 变 DONE，交接卡、对话、蒸馏包已落账。</p>
+          </li>
+          <li class="line verify">
+            <span class="who">验收</span>
+            <p class="say">我来核对。不看 Worker 说什么，只看现场。</p>
+            <pre class="call"><code>session_open(agent_id="verify-01", role="verifier")</code></pre>
+            <pre class="call"><code>task_board(status="ALL") <span class="arrow">→</span> #17 · DONE · acceptance 3 条</code></pre>
+            <p class="got">对现场：代码和单测都对得上，但第 3 条「更新缓存说明」没做。不通过——不改代码、不发任务，向主控提交报告。</p>
+          </li>
+          <li class="line verify">
+            <span class="who">验收</span>
+            <p class="say">按规矩打小报告：【检验报告】进事件流，由主控裁决。</p>
+            <pre class="call"><code>event_append(handle, type="blocker", task_id="17", body="【检验报告】#17 验收不通过：…")</code></pre>
+            <p class="got">报告带上核对对象、问题、现场证据、期望修正；主控下次开工就在 <code>context_pack.blockers</code> 里看到。</p>
+          </li>
+          <li class="line lead">
+            <span class="who">主控</span>
+            <p class="say">收到报告。修复本身过，任务完结；文档另开一张跟进单 #18。</p>
+            <pre class="call"><code>session_open(agent_id="lead-02", role="lead") <span class="arrow">→</span> blockers: 1 条【检验报告】</code></pre>
+            <pre class="call"><code>task_create(handle, title="补齐缓存说明文档", depends_on=["17"]) <span class="arrow">→</span> #18 · TODO</code></pre>
+            <p class="got">裁决写回任务板；下一棒 Worker 领 #18，验收回头核对的是同一份验收标准。</p>
           </li>
           <li class="line you">
             <span class="who">你</span>
-            <p class="say">行，明天换个人接。</p>
+            <p class="say">明天换一批人呢？</p>
           </li>
-          <li class="line agent">
-            <span class="who">Agent</span>
-            <p class="say">换谁都一样。新会话 <code>session_open</code> 一次，上面这些它全能看到。</p>
+          <li class="line lead">
+            <span class="who">主控</span>
+            <p class="say">换谁都一样。<code>session_open</code> 一次，方案、任务单、检验报告、交接卡全在库里——各自只看自己那一份。</p>
           </li>
         </ol>
       </figure>
@@ -968,7 +999,7 @@ python admin.py approve 1 --global</code></pre>
     } catch (err) { /* 静默失败：用户可手动选择 */ }
   }
 
-  /* ---------- 4. 与 Agent 的对话：重播 ---------- */
+  /* ---------- 4. 一轮工作流的对话：重播 ---------- */
   var dlg = document.getElementById('agentDialog');
   var replayBtn = document.getElementById('dialogReplay');
   if (dlg && replayBtn) {
