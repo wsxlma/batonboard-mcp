@@ -51,12 +51,34 @@ def main() -> None:
         f"visible={sorted(visible)}",
     )
     check("任务板工具已注册", all(k in server.TOOLS for k in ("task_create", "task_board", "task_claim")))
+    check(
+        "身份/验收工具已注册（隐藏可调用）",
+        all(
+            server.TOOLS.get(k, {}).get("hidden") and callable(server.TOOLS.get(k, {}).get("handler"))
+            for k in ("task_update", "task_release", "review_submit", "review_decide")
+        ),
+    )
     check("多项目工具已注册", "project_list" in server.TOOLS)
+    check(
+        "角色策略配置合法",
+        server.CFG.get("role_policy", "warn") in ("warn", "strict"),
+        f"role_policy={server.CFG.get('role_policy')}",
+    )
 
     conn = server.connect()
     projects = [r["id"] for r in conn.execute("SELECT id FROM projects ORDER BY id")]
     check("默认项目已注册", pid in projects, f"default={pid} projects={projects}")
     check("通用纪律作用域已初始化", server.GLOBAL_SCOPE in projects, str(projects))
+
+    tables = {r["name"] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    check("roles / reviews / task_history 表已就位", {"roles", "reviews", "task_history"} <= tables, str(sorted(tables)))
+    roles = server.list_roles(conn, pid)
+    check(
+        "默认三身份已初始化（主控 / Worker / 验收）",
+        {"lead", "coder", "verifier"} <= {r["name"] for r in roles},
+        str([r["name"] for r in roles]),
+    )
+    print(f"       role_policy={server.role_policy(pid)}  default_role={server.CFG.get('default_role', 'coder')}  roles={len(roles)}")
 
     rules = server.effective_rules(conn, pid)
     global_seg = rules.get("global") or {}
@@ -104,6 +126,7 @@ def main() -> None:
     opened = server.tool_session_open(conn, {"agent_id": "doctor", "role": "ops", "budget_tokens": 3000})
     pack = opened.get("context_pack", {})
     check("session_open 返回项目卡", opened.get("project", {}).get("id") == pid)
+    check("session_open 返回身份卡 role_card", opened.get("role_card", {}).get("kind") == "controller", str(opened.get("role_card"))[:160])
     check("session_open 返回纪律", isinstance(opened.get("rules", {}).get("content"), str))
     check("session_open 返回 last_seq 游标", isinstance(opened.get("last_seq"), int))
 

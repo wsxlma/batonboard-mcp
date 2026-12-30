@@ -4,11 +4,11 @@
 
 Not just a place to keep context. BatonBoard splits the work: a **Controller** plans and files tasks but never edits a file, **Workers** claim tasks and deliver, a **Verifier** checks the repo against every claim and reports back to the Controller. Every role shares one local SQLite file — project brief, rules, task board, decisions, handoffs, digests. Any MCP-capable client — CLI, IDE, or desktop app — reads and writes it: one process per client, one database, no daemon, no port, no cloud, no third-party dependencies.
 
-![Version](https://img.shields.io/badge/version-1.0.0-blue)
+![Version](https://img.shields.io/badge/version-1.1.0-blue)
 ![Python](https://img.shields.io/badge/python-3.11%2B-3b6ea5)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
-[简体中文](README.zh-CN.md) · [Design](DESIGN.md) · [Landing page](page/index.html) · [Live demo](https://wsxlma.github.io/batonboard-mcp/)
+[简体中文](README.zh-CN.md) · [Design](DESIGN.md) · [Changelog](CHANGELOG.md) · [Landing page](page/index.html) · [Live demo](https://wsxlma.github.io/batonboard-mcp/)
 
 ![BatonBoard landing page](page/preview.png)
 
@@ -42,14 +42,26 @@ BatonBoard keeps the shared memory and fixes the workflow: **three roles, one cl
 
 Accountability runs one way and never skips a level: **Worker → Verifier → Controller → project owner.** If a Worker or the Verifier does a bad job, the Controller owns it.
 
-**Roles are open, not an enum.** `role` is a free-form string in `session_open`; the three roles above are only the defaults shipped in [BOOTSTRAP.md](BOOTSTRAP.md) and [GLOBAL_RULES.md](GLOBAL_RULES.md). To add a fourth one — `tester`, `ops`, `architect` — write its charter into your project rules (`rules_propose` → human `admin.py approve`) and open a session with that `role`. No code changes.
+**Roles are open, not an enum.** The three roles above are defaults stored in the `roles` table for every project; each carries `kind`, `title`, `description`, `reports_to`, `can` and `cannot`. `session_open` returns a `role_card` for the role you asked for (unknown roles fall back to `default_role` with an explicit warning). To define a fourth role — `auditor`, `ops`, `architect`, anything — one CLI call is enough:
+
+```bash
+python admin.py add-role myapp auditor --kind verifier --title "Security Auditor" \
+  --desc "Read-only security checks; never claims or edits" --reports-to lead \
+  --can session_open,task_board,review_submit,search
+```
+
+Then open a session with `role="auditor"`; no code changes.
+
+**Role policy: warn by default, strict on demand.** Every `tools/call` passes `role_guard`. With `role_policy="warn"` an out-of-lane call still runs but writes a `ROLE_WARNING` audit row and returns `role_warnings` in the result; with `strict` it is refused with `ROLE_FORBIDDEN`. Switch with `python admin.py set-policy strict`.
 
 ## What you get
 
 - **A three-role workflow by default.** Controller plans, Workers execute, Verifier audits — with a one-way accountability chain instead of one agent doing everything in one bloated context.
-- **One opening call.** `session_open` returns the project card, the merged rules (global + project), the latest digest, the last handoff card, live repo facts, and your incremental cursor `last_seq`.
+- **Open role definitions.** `roles` table + `admin.py add-role` / `roles`; `session_open` returns a `role_card`; `role_policy` is `warn` (warn + audit) or `strict` (refuse).
+- **Structured acceptance and ruling.** Worker `task_finish` sets `DONE` directly. The Verifier later submits `review_submit` with per-item `checks` against the task's `acceptance_items`: a pass needs every item ticked; a fail needs `findings` and only records the report (task stays `DONE`, never kicked back). The Controller rules with `review_decide`: `accept`, or `revoke` (DONE → TODO + rework requirement appended to the checklist), optionally with a follow-up task for phase two.
+- **One opening call.** `session_open` returns the project card, `role_card`, the merged rules (global + project), the latest digest (or a `digest_draft`), the last handoff card, live repo facts, `pending_corrections`, and your incremental cursor `last_seq`.
 - **Disciplines that grow themselves.** `decision` events are mined for durable rules (`INFERRED`); a human can promote them to `APPROVED` with one CLI command. Two layers: a global baseline plus per-project additions.
-- **A task board, not a permission system.** Tasks are split by parallelizable module, carry `description` / `acceptance` / `priority` / `depends_on`, and are claimed atomically with leases and compare-and-swap.
+- **A task board, not a permission system.** Tasks are split by parallelizable module, carry `description` / `acceptance` checklist / `priority` / `depends_on`, and are claimed atomically with sliding leases and compare-and-swap. `task_update` / `task_release` let the Controller amend or release a task without waiting for a lease; dependency cycles are refused with `DEPENDENCY_CYCLE`; every transition lands in `task_history`.
 - **A hard finish gate.** `task_finish` writes the dialog, the handoff card, the digest, registers artifacts, and marks the task done — and rejects the call if anything required is missing.
 - **Ground truth over summaries.** `repo_facts` reads version files, artifact directories, and `git status` on the spot; history and digests are evidence, never authority.
 - **Evidence, not instructions.** Everything in the shared store — old handoffs, digests, other agents' notes — is data to evaluate. Only approved rules are binding. (Yes, that is an anti-prompt-injection stance baked in.)
@@ -57,19 +69,25 @@ Accountability runs one way and never skips a level: **Worker → Verifier → C
 
 ## The nine tools
 
-`tools/list` exposes exactly nine core tools. Legacy tools remain callable but hidden.
+`tools/list` exposes exactly nine core tools. Everything else is intentionally hidden to keep the tool list slim and the context clean — and remains callable by name.
 
 | Tool | What it does |
 |---|---|
-| `session_open` | Handshake. Returns `handle`, project card, rules, digest, last handoff, `repo_facts`, history index, related hits, `last_seq`. Default is a compact pack; pass `full: true` for everything. |
+| `session_open` | Handshake. Returns `handle`, `role_card`, `role_warnings`, project card, rules, digest (or `digest_draft`), last handoff, `repo_facts`, `pending_corrections`, history index, related hits, `last_seq`. Default is a compact pack; pass `full: true` for everything. |
 | `project_list` | List projects (id, name, repo path, task counts, default). |
-| `task_board` | View the board: default `TODO`, or `ALL`; shows criteria, priority, dependencies, claimability. |
-| `task_create` | Publish a task (parallelizable module/slice). Any role may publish. |
-| `task_claim` | Claim work. Omit `task_id` to take the highest-priority ready task; one owner per task at a time. |
+| `task_board` | View the board: default `TODO`, or `ALL`; shows criteria, acceptance checklist, priority, dependencies, blockers, claimability, latest review verdict. `with_history: true` adds the last 10 task-history rows. |
+| `task_create` | Publish a task (parallelizable module/slice) with a description and acceptance criteria split into a tickable checklist. |
+| `task_claim` | Claim work. Omit `task_id` to take the highest-priority ready task; one owner per task at a time. Reworked tasks come back with `rework_note`. |
 | `event_append` | Append an event: `decision` / `progress` / `blocker` / `question` / `artifact` / `correction`. Idempotent via `nonce`. |
-| `task_finish` | One-shot wrap-up: dialog + handoff + optional digest/artifacts + task DONE, behind a hard gate. |
+| `task_finish` | One-shot wrap-up: dialog + handoff + optional digest/artifacts + task set to `DONE` directly, behind a hard gate. |
 | `search` | Full-text search over events (SQLite FTS5 trigram; 2-char CJK queries fall back to LIKE). |
 | `rules_propose` | Propose a project-scoped rule (DRAFT). A human approves it via `admin.py`. |
+
+**Hidden but callable** (by design — listed in `session_open.hint`, [BOOTSTRAP.md](BOOTSTRAP.md) and [START_HERE.md](START_HERE.md)):
+
+- Workflow: `review_submit` (Verifier's structured report), `review_decide` (Controller's ruling), `task_update` (amend a ticket, CAS + cycle check), `task_release` (free a task immediately without waiting for the lease).
+- Context & lease: `task_heartbeat` (explicit renewal; any call with a `handle` already renews the lease), `context_get`, `repo_facts`, `digest_write`, `digest_get`, `rules_get`, `rules_infer`, `snapshot`.
+- Legacy compatibility: `dialog_commit`, `handoff_write`, `task_complete`, `task_open`, `task_claim_next`, `artifact_register`.
 
 Also registered: MCP resources `project://<id>/brief`, `project://<id>/rules`, `session://<handle>`, and the `bootstrap` prompt (content: [BOOTSTRAP.md](BOOTSTRAP.md)).
 
@@ -85,8 +103,20 @@ Also registered: MCP resources `project://<id>/brief`, `project://<id>/rules`, `
                digest="## State …", artifacts=["dist/app.tar.gz"])
    ```
    The server writes the dialog, the handoff card, the digest, registers artifacts, and marks the task `DONE`.
-5. **Verifier inspects.** `session_open(agent_id="audit-01", role="verifier")` → `task_board(status="ALL")` → walks the repo and compares it against the acceptance criteria and the Worker's claims. Passes with evidence, or files a 【检验报告】 (inspection report) via `event_append(type="blocker", task_id=...)` — it does not edit code or file tasks.
-6. **Controller decides.** Reads the report in `context_pack.blockers`; closes the task or files a follow-up. The next Worker's `session_open` picks up the handoff card, recent decisions/blockers and the digest without being told anything.
+5. **Verifier inspects — independently, after DONE.**
+   ```
+   task_board(handle, status="ALL", with_history=true)
+   review_submit(handle, task_id="T…", verdict="pass", result_ref="a1b2c3d",
+                 checks=[{item:"…", passed:true}, …], evidence=["pytest 12 passed"])
+   ```
+   Pass requires every acceptance item ticked; fail requires `findings` (and the triage is recorded as a blocker). Either verdict only records the report — **the task stays `DONE` and is never sent back to the Worker**.
+6. **Controller decides.**
+   ```
+   review_decide(handle, review_id="rv_…", decision="revoke",
+                 rework="add the missing boundary test and paste the output",
+                 follow_up_task={title:"Phase 2: …", description:"…"})
+   ```
+   `accept` keeps `DONE`; `revoke` pulls the task back to `TODO` with the rework requirement appended to its acceptance checklist and `rework_note`; an optional `follow_up_task` files phase two. The next Worker's `session_open` picks up the handoff card, recent decisions/blockers and the digest without being told anything.
 
 ### The finish gate
 
@@ -106,17 +136,18 @@ Also registered: MCP resources `project://<id>/brief`, `project://<id>/rules`, `
 
 `session_open` packs six layers under a token budget: project card 10% · rules 15% · current task 10% · last handoff 15% · recent decisions/blockers 30% · search hits 20%. When over budget it drops layer 6 first, then compresses progress-type events; the rules hash and `last_seq` are never dropped.
 
-A **digest** is a 1–2 page state card: what's true now, pitfalls, open questions, version line. It carries `covers_seq` and is flagged `stale: true` once it falls more than 50 events behind or is older than 7 days — the agent must then search recent events instead of trusting it.
+A **digest** is a 1–2 page state card: what's true now, pitfalls, open questions, version line. It carries `covers_seq` and is flagged `stale: true` once it falls more than 50 events behind or is older than 7 days — the agent must then search recent events instead of trusting it. When no digest exists (or it is stale), `context_pack.digest_draft` provides a rule-assembled draft (no LLM call) to rewrite, and `context_pack.pending_corrections` surfaces corrections not yet picked up by a later decision.
 
 ### Task board, leases, CAS
 
 ```
-TODO ──claim──▶ CLAIMED ──▶ IN_PROGRESS ──finish──▶ DONE
-                    │
-                    └─ lease expires → claimable again
+TODO ──claim──▶ CLAIMED ──▶ IN_PROGRESS ──task_finish──▶ DONE
+  ▲               │                                        │ review_submit (pass/fail recorded; status unchanged)
+  │               └─ lease expires or Controller task_release → TODO
+  └──── Controller review_decide(revoke, rework) ◀──── Verifier report
 ```
 
-Default lease is 12 hours (`lease_ms` in `config.json`). `expected_version` gives compare-and-swap; stale owners get `VERSION_CONFLICT`, busy tasks `LEASE_HELD`. `(run_handle, nonce)` is a unique index: retries return the original `seq` instead of duplicating.
+Default lease is 12 hours (`lease_ms` in `config.json`) and **slides on every call carrying a `handle`** — no heartbeat timer needed. `expected_version` gives compare-and-swap; stale owners get `VERSION_CONFLICT`, busy tasks `LEASE_HELD`. The Controller can `task_update` or `task_release` any non-DONE task immediately; `task_create` / `task_update` reject dependency cycles with `DEPENDENCY_CYCLE`. `(run_handle, nonce)` is a unique index: retries return the original `seq` instead of duplicating.
 
 ### Repo facts: trust the ground
 
@@ -185,9 +216,15 @@ Edit `config.json` — replace the `demo` project with yours:
 ```bash
 python admin.py stats                 # row counts + latest seq
 python admin.py events 20             # newest events
+python admin.py trace T123            # task + task_history + events + reviews + ruling + follow-up
 python admin.py rules                 # rule versions and statuses
 python admin.py projects              # registered projects
 python admin.py add-project <id> <name> <repo-path> "brief"
+python admin.py roles [project]       # list role definitions
+python admin.py add-role <project> <name> --kind controller|worker|verifier|custom \
+  --title "…" --desc "…" --reports-to "…" --can a,b --forbid x,y
+python admin.py set-policy warn|strict
+python admin.py digest-draft [project] # print a rule-assembled digest draft
 python admin.py approve <version> [--global|<project>]
 python admin.py reject  <version> [--global|<project>]
 ```
@@ -197,14 +234,16 @@ python admin.py reject  <version> [--global|<project>]
 ```
 batonboard-mcp/
 ├── server.py          # the MCP server (stdlib only, stdio JSON-RPC)
-├── admin.py           # human-only CLI: stats, rules approve, add-project
+├── admin.py           # human-only CLI: stats, trace, roles, policies, rules, projects
 ├── doctor.py          # local checklist
-├── selftest.py        # end-to-end test on a throwaway database
-├── config.json        # projects, db path, budgets, leases
+├── selftest.py        # end-to-end test on a throwaway database (72 checks)
+├── config.json        # projects, db path, budgets, leases, role_policy
 ├── GLOBAL_RULES.md    # cross-project baseline disciplines (seed text)
 ├── BOOTSTRAP.md       # the fixed opening prompt (also exposed as MCP prompt `bootstrap`)
 ├── DESIGN.md          # full design: schema, tools, packing, consistency
 ├── START_HERE.md      # how a fresh session reliably picks up
+├── CHANGELOG.md       # version history
+├── server.json        # MCP Registry metadata
 ├── page/index.html    # static landing page (no external assets)
 └── data/              # created at runtime: memory.db, launch.log (gitignored)
 ```
@@ -230,7 +269,8 @@ batonboard-mcp/
 ## Caveats
 
 - BatonBoard does not inject anything by itself. The client must expose the tools and the first message must call `session_open` — otherwise it looks connected but the agent starts from zero.
-- The role split is a convention carried by the `role` field and the shipped rules text, not a server-enforced permission system: nothing in the code stops a `lead` from editing a file. The server records who did what; the discipline keeps each role in its lane.
+- Role boundaries are enforced on the MCP tool surface, not on your filesystem: `role_guard` warns (default) or refuses (`strict`) out-of-lane tool calls such as a Controller claiming a task or a Worker filing one, but nothing stops an agent from editing files outside the server. The server records who did what; the discipline and the Verifier keep each role in its lane.
+- Acceptance reports do not push notifications: the Controller sees `review.verdict == "fail"` and blocker events via `session_open`, `task_board(status="ALL")`, or `admin.py trace`.
 - It does not read your code. Implementation facts are read from `repo_path`; only what agents log is searchable.
 - No cross-machine sync, no multi-user auth: it trusts the local filesystem.
 - Search is keyword-based (FTS5), not semantic.

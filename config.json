@@ -15,5 +15,7 @@
   "infer_top_k": 10,
   "digest_stale_after_seq": 50,
   "digest_stale_after_days": 7,
-  "require_task_claim": true
+  "require_task_claim": true,
+  "role_policy": "warn",
+  "default_role": "coder"
 }

@@ -1,0 +1,11 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-09-29/server.schema.json",
+  "name": "io.github.wsxlma/batonboard-mcp",
+  "description": "Multi-agent workflow MCP: controller, worker, verifier share one local task board and memory.",
+  "version": "1.1.0",
+  "repository": {
+    "url": "https://github.com/wsxlma/batonboard-mcp",
+    "source": "github"
+  },
+  "websiteUrl": "https://wsxlma.github.io/batonboard-mcp/"
+}
