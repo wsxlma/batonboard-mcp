@@ -1,0 +1,19 @@
+{
+  "default_project": "demo",
+  "projects": {
+    "demo": {
+      "name": "Demo",
+      "repo_path": ".",
+      "brief": "示例项目卡：这是给你的项目写的一句简介——目标、边界、当前阶段。Agent 每次 session_open 都会读到它。把这里换成你自己的项目，或在 projects 里新增项目（调用工具时传 project=<id>）。",
+      "fact_sources": {}
+    }
+  },
+  "db_path": "data/memory.db",
+  "default_budget_tokens": 8000,
+  "lease_ms": 43200000,
+  "run_ttl_seconds": 43200,
+  "infer_top_k": 10,
+  "digest_stale_after_seq": 50,
+  "digest_stale_after_days": 7,
+  "require_task_claim": true
+}

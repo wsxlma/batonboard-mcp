@@ -1,0 +1,21 @@
+# runtime data: database, WAL files, protocol log
+data/
+memory.db
+memory.db-*
+launch.log
+
+# python
+__pycache__/
+*.pyc
+.venv/
+
+# local backups and scratch files
+*.bak
+*.bak-*
+*.log.tmp
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
