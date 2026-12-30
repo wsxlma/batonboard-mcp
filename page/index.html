@@ -268,6 +268,10 @@ h1,h2,h3{margin:0;font-weight:800;letter-spacing:-.02em}
 .line .call.streaming::after{background:var(--baton)}
 @keyframes streamCaret{50%{opacity:0}}
 @media (prefers-reduced-motion: reduce){.line .streaming::after{display:none}}
+.story-dot{display:inline-block;width:.48em;height:.48em;margin-left:.18em;border-radius:50%;background:#86908c;vertical-align:.02em;opacity:0}
+.say.story-done .story-dot{animation:storyBreath 2.6s ease-in-out infinite}
+@keyframes storyBreath{0%,100%{opacity:.3;transform:scale(.82)}50%{opacity:1;transform:scale(1.22)}}
+@media (prefers-reduced-motion: reduce){.say.story-done .story-dot{animation:none !important;opacity:.72}}
 .line .who{font-family:var(--mono);font-size:.72rem;padding-top:3px;white-space:nowrap}
 .line.you .who{color:var(--ink);font-weight:700}
 .line.lead .who{color:var(--cobalt);font-weight:700}
@@ -695,9 +699,9 @@ h1,h2,h3{margin:0;font-weight:800;letter-spacing:-.02em}
             <span class="who">你</span>
             <p class="say">明天换一批人呢？</p>
           </li>
-          <li class="line lead">
+          <li class="line lead story-final">
             <span class="who">主控</span>
-            <p class="say">换谁都一样。<code>session_open</code> 一次，身份卡、方案、任务单、验收报告、裁决和交接卡全在库里——各自只看自己那一份。</p>
+            <p class="say">换谁都一样。<code>session_open</code> 一次，身份卡、方案、任务单、验收报告、裁决和交接卡全在库里——各自只看自己那一份<span class="story-dot" role="img" aria-label="未完待续"></span></p>
           </li>
         </ol>
       </figure>
@@ -1073,6 +1077,7 @@ python admin.py approve 1 --global</code></pre>
         dlgParts[i].forEach(function (part) {
           part.el.classList.add('part-wait');
           part.el.classList.remove('streaming');
+          part.el.classList.remove('story-done');
           part.el.style.minHeight = '';
           part.nodes.forEach(function (item) { item.node.nodeValue = item.full; });
         });
@@ -1085,7 +1090,9 @@ python admin.py approve 1 --global</code></pre>
       dlgParts.forEach(function (parts) {
         parts.forEach(function (part) {
           part.el.classList.remove('part-wait');
+          part.el.classList.remove('streaming');
           part.el.style.minHeight = '';
+          if (part.el.querySelector('.story-dot')) part.el.classList.add('story-done');
         });
       });
       dlgPlaying = false;
@@ -1102,14 +1109,20 @@ python admin.py approve 1 --global</code></pre>
         part.nodes.forEach(function (item) { item.node.nodeValue = ''; });
         el.classList.add('streaming');
         var total = part.total;
-        if (!total) {
+        function finishPart() {
           el.classList.remove('streaming');
           el.style.minHeight = '';
+          if (el.querySelector('.story-dot')) el.classList.add('story-done');
+        }
+        if (!total) {
+          finishPart();
           resolve();
           return;
         }
         var isCode = el.classList.contains('call');
-        var charsPerSec = isCode ? 260 : 110;
+        var line = el.parentNode;
+        var isFinal = line && line.classList && line.classList.contains('story-final');
+        var charsPerSec = isFinal ? 28 : (isCode ? 260 : 110);
         var start = null;
         function step() {
           if (token !== dlgRun) { el.classList.remove('streaming'); resolve(); return; }
@@ -1129,8 +1142,7 @@ python admin.py approve 1 --global</code></pre>
             }
           }
           if (shown >= total) {
-            el.classList.remove('streaming');
-            el.style.minHeight = '';
+            finishPart();
             resolve();
             return;
           }
@@ -1154,7 +1166,8 @@ python admin.py approve 1 --global</code></pre>
           if (token !== dlgRun) return;
           await sleep(dlgParts[i][j].el.classList.contains('got') ? 240 : 180);
         }
-        await sleep(280);
+        var nextFinal = i + 1 < dlgLines.length && dlgLines[i + 1].classList.contains('story-final');
+        await sleep(nextFinal ? 900 : 280);
       }
       if (token !== dlgRun) return;
       dlgPlaying = false;
@@ -1188,27 +1201,22 @@ python admin.py approve 1 --global</code></pre>
           startDialog();
         }
       });
-      if ('IntersectionObserver' in window) {
-        var dlgObserver = new IntersectionObserver(function (entries) {
-          entries.forEach(function (entry) {
-            if (entry.isIntersecting) {
-              dlgObserver.disconnect();
-              armDialog();
-            }
-          });
-        }, { threshold: 0, rootMargin: '0px 0px -15% 0px' });
-        dlgObserver.observe(dlg);
-      } else {
-        var dlgCheck = function () {
-          var r = dlg.getBoundingClientRect();
-          if (r.top < window.innerHeight * 0.85 && r.bottom > 0) {
-            window.removeEventListener('scroll', dlgCheck);
-            armDialog();
-          }
-        };
-        window.addEventListener('scroll', dlgCheck, { passive: true });
-        dlgCheck();
-      }
+      var dlgMaybeStart = function () {
+        if (dlgArmed) return;
+        var r = dlg.getBoundingClientRect();
+        var cue = window.innerHeight * 0.38;
+        if (r.top <= cue && r.bottom > cue) {
+          dlgArmed = true;
+          window.removeEventListener('scroll', dlgMaybeStart);
+          window.removeEventListener('resize', dlgMaybeStart);
+          window.removeEventListener('load', dlgMaybeStart);
+          startDialog();
+        }
+      };
+      window.addEventListener('scroll', dlgMaybeStart, { passive: true });
+      window.addEventListener('resize', dlgMaybeStart);
+      window.addEventListener('load', dlgMaybeStart);
+      dlgMaybeStart();
     }
   }
 
