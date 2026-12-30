@@ -183,7 +183,7 @@ python doctor.py       # checklist for your local setup
 }
 ```
 
-**Connected means ready.** BatonBoard ships its working guide (`BOOTSTRAP.md`) as the MCP handshake `instructions`, so the agent calls `session_open` on its own to load its role card, the task board and the rules — no hand-written system prompt needed. Open a conversation and send your first message — for example, “Fix the search cache leaking across scopes; keep the public API unchanged if you can.”
+**Connected means ready.** BatonBoard ships its working guide (`BOOTSTRAP.md`) as the MCP handshake `instructions`, so the agent calls `session_open` on its own to load its role card, the task board and the rules — no hand-written system prompt needed. Pick an agent as Controller and start your first BatonBoard project: tell it, “Create a project named {your project} on BatonBoard; you are the Controller.” Sit back, relax, and get to work.
 
 ### Configure your project
 

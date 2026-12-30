@@ -183,7 +183,7 @@ python doctor.py       # 本机环境检查清单
 }
 ```
 
-**连接器装好就生效。** BatonBoard 在 MCP 握手中自动下发开工指引（`BOOTSTRAP.md`），Agent 会自己调用 `session_open` 读身份卡、任务板和纪律，不需要再手写系统提示词。现在打开对话，发第一条消息试试——比如“帮我修一下搜索缓存串数据的问题，能不动公开接口就别动。”
+**连接器装好就生效。** BatonBoard 在 MCP 握手中自动下发开工指引（`BOOTSTRAP.md`），Agent 会自己调用 `session_open` 读身份卡、任务板和纪律，不需要再手写系统提示词。现在找一个 Agent 当主控，开始建立你采用 BatonBoard 来的第一个项目：对你的 Agent 说“现在在 BatonBoard 上建立 {your project} 项目，你是项目主控。”坐和放宽，步入高效！
 
 ### 配置你的项目
 
