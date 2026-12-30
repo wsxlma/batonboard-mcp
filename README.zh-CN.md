@@ -1,8 +1,8 @@
 # BatonBoard
 
-**给多 Agent 编程用的本地共享记忆与交接 MCP 服务。**
+**多 Agent 工作流 MCP 服务：共享记忆、任务板，外加一套三权分立、互相兜底的协作闭环。**
 
-任何支持 MCP 的客户端（CLI、IDE 插件、桌面应用）都可以接同一个本地 SQLite 文件：项目卡、纪律、任务板、决策、交接卡和蒸馏包全在里面。每个客户端各自拉起进程、共用一份数据——无常驻服务、无端口、无云端、零第三方依赖。
+不是把上下文往库里一扔了事。BatonBoard 把活拆给三个身份：**主控**只出方案、开任务单，不碰任何文件；**Worker** 领任务、执行；**验收**只认现场，核对 Worker 的口径并向主控报告。三种身份共用同一个本地 SQLite 文件（项目卡、纪律、任务板、决策、交接卡、蒸馏包），任何支持 MCP 的客户端（CLI、IDE 插件、桌面应用）都能接入——每个客户端各自拉起进程，无常驻服务、无端口、无云端、零第三方依赖。
 
 ![版本](https://img.shields.io/badge/version-1.0.0-blue)
 ![Python](https://img.shields.io/badge/python-3.11%2B-3b6ea5)
@@ -14,24 +14,39 @@
 
 ---
 
-## 解决什么问题
+## 为什么不让一个 Agent 大包大揽？
 
-每个新会话都从零开始。换个 Agent、撞上上下文上限、明天再来——下一个 Agent 又要把仓库重新翻一遍、把决策重新推一遍、再让你解释一次项目。聊天记录带不过去，文档会过期，而收工的时候没人写交接。
+最早的版本就是一个单纯的共享记忆库：一个 Agent 读记忆，然后大包大揽。和人一对齐需求，它就自己发任务、自己领、自己做，全包。刚开始挺顺，直到：
 
-BatonBoard 把交接变成默认动作：**开工一次拿包 → 领任务 → 写决策 → 收工一次落账**，全部记在一条只追加的事件流里，下一棒直接读。
+- 上下文越滚越臃肿——模型明显变“笨”，成品质量打折；
+- 会话被迫一次次重开，只为了换一个干净上下文；
+- 记忆库被低信号内容淹没，真正有用的事实反而沉底。
+
+BatonBoard 保留共享记忆，同时把工作流改对：**三个身份，一套闭环。** 每个身份只看自己该看的、守自己的边界、有人对它负责——库里每一条记录都对应一个真实动作（方案、任务、决策、交接、检验报告），而不是多一段噪音。
+
+## 三个身份，一个闭环
 
 ```
-  Agent A                                shared SQLite                     Agent B
-  session_open ──────────────▶  projects · rules · digests  ◀──────────── session_open
-  task_claim   ──────────────▶  tasks (lease + CAS)          ◀──────────── task_claim
-  event_append ──────────────▶  events (append-only, FTS5)
-  task_finish  ──────────────▶  handoff card · dialog · digest · DONE
-                                        │
-                                        └──── 变成下一棒的开工包 ────▶
+  主控 (lead) ──开任务单──▶ 任务板 ──领任务──▶ Worker(s)
+      ▲                                          │
+      │  裁决：任务完结，或再开跟进任务           │ task_finish（交接卡 + 蒸馏包）
+      │                                          ▼
+  验收 (verifier) ◀──核对现场 vs 口径──── 仓库 + 任务板
 ```
+
+| 身份 | 做什么 | 不做什么 | 对谁负责 |
+|---|---|---|---|
+| **主控**（`lead`） | 读需求、出方案、开任务单；读验收交来的【检验报告】，决定任务完结还是发布跟进任务 | 不改任何文件 | 项目负责人——并为 Worker 和验收的结果负直接责任 |
+| **Worker**（`coder` / `tester` …） | 从任务板领任务、执行、写决策、一次 `task_finish` 收工 | 不碰别人领走的任务 | 验收 |
+| **验收**（`verifier`） | 走一遍真实仓库，对照任务板、验收标准和 Worker 的口径；通过就说明依据，不通过就向主控提交【检验报告】 | 不领开发任务、不改代码、不发布任务 | 主控 |
+
+追责链是单向的，不跳级：**Worker → 验收 → 主控 → 项目负责人。** Worker 或验收没做好，主控负直接责任。
+
+**身份是开放的，不是枚举。** `role` 在 `session_open` 里是自由字符串，上面三个只是 [BOOTSTRAP.md](BOOTSTRAP.md) 和 [GLOBAL_RULES.md](GLOBAL_RULES.md) 里自带的默认身份。要加第四个——`tester`、`ops`、`architect`——把职责写进项目纪律（`rules_propose` → 人工 `admin.py approve`），开工时用这个 `role` 调 `session_open` 就行，不用改代码。
 
 ## 你得到什么
 
+- **默认就是三身份闭环**：主控出方案、Worker 执行、验收审计——单向追责链，而不是一个 Agent 在一个臃肿的上下文里全包。
 - **开工一次拿全**：`session_open` 返回项目卡、合并纪律（全局 + 项目）、最新蒸馏包、最近一张交接卡、现场事实 `repo_facts`，以及增量游标 `last_seq`。
 - **纪律会自己长出来**：从 `decision` 事件自动归纳软纪律（`INFERRED`），人工用一条 CLI 命令就能升成 `APPROVED`；全局通用 + 项目专属两层。
 - **任务板是交接账本，不是权限系统**：任务按可并行模块拆，带 `description` / `acceptance` / `priority` / `depends_on`，用租约 + CAS 原子领取。
@@ -60,17 +75,18 @@ BatonBoard 把交接变成默认动作：**开工一次拿包 → 领任务 → 
 
 ## 一次完整会话
 
-1. **开工**：`session_open(agent_id="codex-01", role="coder")` → 拿到 `handle`、开工包、`last_seq`。
-2. **领任务**：`task_claim(handle)` → 优先级最高且依赖已完成的 TODO，带租约。
-3. **干活**：动接口或版本号之前先 `event_append(type="decision", body="…")`；卡住写 `blocker`；旧结论错了用 `correction` 引用原 `seq`。
-4. **收工一次**：
+1. **主控开工**：`session_open(agent_id="lead-01", role="lead")` → 读项目卡、蒸馏包和现场事实；把方案写成 `decision`；用 `task_create` 开任务单（带 description 和 acceptance）。主控不改文件。
+2. **Worker 开工**：`session_open(agent_id="codex-01", role="coder")` → 拿到 `handle`、开工包、`last_seq`；`task_claim(handle)` 领走优先级最高且依赖已完成的 TODO，带租约。
+3. **Worker 干活**：动接口或版本号之前先 `event_append(type="decision", body="…")`；卡住写 `blocker`；旧结论错了用 `correction` 引用原 `seq`。
+4. **Worker 收工一次**：
    ```
    task_finish(handle, result_ref="a1b2c3d", summary="…", next_actions=["…"],
                messages=[{role:"user", text:"…"}, {role:"assistant", text:"…"}],
                digest="## 现状 …", artifacts=["dist/app.tar.gz"])
    ```
    服务端写对话、交接卡、蒸馏包，登记产物，把任务标 `DONE`。
-5. **下一棒**：`session_open` 自动拿到交接卡、最近决策/阻塞和蒸馏包，不用任何人复述背景。
+5. **验收核对**：`session_open(agent_id="audit-01", role="verifier")` → `task_board(status="ALL")` → 到现场仓库对照验收标准和 Worker 口径核对。通过就说明依据；不通过用 `event_append(type="blocker", task_id=…)` 提交【检验报告】给主控——验收不改代码、不发布任务。
+6. **主控裁决**：从 `context_pack.blockers` 读到报告，决定任务完结还是再开跟进任务；下一个 Worker `session_open` 时自动拿到交接卡、最近决策/阻塞和蒸馏包，不用任何人复述背景。
 
 ### 收工门禁
 
@@ -204,6 +220,7 @@ batonboard-mcp/
 
 | 项目 | 最接近的点 | BatonBoard 的不同 |
 |---|---|---|
+| 普通共享记忆 MCP（一个 Agent 全包） | 上下文能跨会话留下来 | 一个 Agent 在膨胀的上下文里既规划又写代码还自己验收；BatonBoard 把它拆成主控 / Worker / 验收 |
 | `modelcontextprotocol/servers` memory | JSONL 里的知识图谱 | 实体记忆，没有项目 / 任务 / 纪律工作流 |
 | Basic Memory | Markdown 笔记 + SQLite 索引 | 个人知识库，不是多 Agent 交接协议 |
 | claude-mem | 自动捕获会话、LLM 压缩 | 观察型记忆；没有任务板、收工门禁和纪律 |
@@ -213,6 +230,7 @@ batonboard-mcp/
 ## 注意事项
 
 - BatonBoard 不会自动注入任何东西：客户端必须暴露工具，且第一句就要调 `session_open`，否则看着连上了，Agent 还是从零开始。
+- 角色分工靠 `role` 字段和随仓库附带的纪律文本约定，不是服务端强制门禁：代码不会拦住一个 `lead` 去改文件。服务端记录谁做了什么，纪律负责让每个身份待在各自的边界里。
 - 它不替你读代码：实现事实去 `repo_path` 看；能搜到的只有 Agent 写进库里的内容。
 - 没有跨机同步、没有多用户鉴权：它信任本机文件系统。
 - 检索是关键词式的（FTS5），不是语义检索。

@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>BatonBoard — 本地共享记忆 MCP 服务</title>
-<meta name="description" content="BatonBoard 是一个跑在本机的共享记忆与交接 MCP 服务：开工一次拿全项目卡、纪律、蒸馏包和交接卡，收工一次落账。任何支持 MCP 的客户端，共用同一个 SQLite 文件。">
+<title>BatonBoard — 多 Agent 工作流与共享记忆 MCP 服务</title>
+<meta name="description" content="BatonBoard 是一个跑在本机的多 Agent 工作流 MCP 服务：主控只出方案开任务单，Worker 领单执行，验收只核对现场。三种身份、一套闭环，共用同一个 SQLite 文件。">
 <meta name="theme-color" content="#f2f3ee">
 <style>
 :root{
@@ -170,7 +170,40 @@ h1,h2,h3{margin:0;font-weight:800;letter-spacing:-.02em}
 .compare .after .big{color:var(--cobalt)}
 @media (max-width:700px){.compare{grid-template-columns:1fr}.compare>div+div{border-left:0;border-top:1px solid var(--ink)}}
 
-/* 002 pack list */
+/* 002 roles */
+.roles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:26px;border-bottom:1px solid var(--ink)}
+.role{padding:18px 20px 20px;border-right:1px solid var(--line);border-top:3px solid var(--ink)}
+.role:last-child{border-right:0}
+.role-lead{border-top-color:var(--cobalt)}
+.role-worker{border-top-color:var(--ink)}
+.role-verify{border-top-color:var(--baton)}
+.role-top{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin:0 0 8px}
+.role-name{font-family:var(--display);font-weight:700;font-size:1.45rem;letter-spacing:-.02em;line-height:1.2}
+.role-code{font-family:var(--mono);font-size:.68rem;color:var(--steel)}
+.role h3{font-size:1rem;margin:0 0 8px}
+.role>p:not(.role-top){margin:0 0 12px;font-size:.86rem;color:var(--ink-2);line-height:1.65}
+.role dl{margin:0;display:grid;gap:5px;font-size:.78rem}
+.role dl div{display:grid;grid-template-columns:58px minmax(0,1fr);gap:8px}
+.role dt{font-family:var(--mono);font-size:.66rem;color:var(--steel);padding-top:2px;white-space:nowrap}
+.role dd{margin:0;color:var(--ink)}
+.chain{margin:18px 0 0;padding:14px 18px;border:1px solid var(--ink);background:var(--card)}
+.chain-line{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:0 0 6px;font-size:.78rem;color:var(--steel)}
+.cnode{font-family:var(--mono);font-size:.72rem;color:var(--ink);background:var(--paper);border:1px solid var(--line);padding:1px 9px;border-radius:999px}
+.cedge{color:var(--steel)}
+.cedge::after{content:" →";color:var(--cobalt);font-family:var(--mono)}
+.chain-line .cedge:last-child::after{content:none}
+.chain-note{margin:0;font-size:.82rem;color:var(--ink-2)}
+.chain-note strong{color:var(--cobalt)}
+.roles-open{margin:16px 0 0;font-size:.86rem;color:var(--ink-2);max-width:56em}
+.roles-open b{color:var(--ink)}
+.roles-open code{font-size:.92em}
+@media (max-width:820px){
+  .roles{grid-template-columns:1fr}
+  .role{border-right:0;border-bottom:1px solid var(--line)}
+  .role:last-child{border-bottom:0}
+}
+
+/* 003 pack list */
 .pack-list{list-style:none;margin:22px 0 0;padding:0;border-top:2px solid var(--ink)}
 .pack-list li{display:grid;grid-template-columns:150px 1fr;gap:16px;padding:13px 0;border-bottom:1px solid var(--line);align-items:baseline}
 .pack-list .k{font-family:var(--mono);font-size:.82rem;font-weight:600;color:var(--ink)}
@@ -178,7 +211,7 @@ h1,h2,h3{margin:0;font-weight:800;letter-spacing:-.02em}
 .pack-note{margin-top:16px;font-size:.88rem;color:var(--steel);display:flex;flex-wrap:wrap;gap:14px;align-items:center}
 @media (max-width:640px){.pack-list li{grid-template-columns:1fr;gap:2px}}
 
-/* 003 handoff track */
+/* 004 handoff track */
 .track-wrap{margin-top:26px;border:1px solid var(--ink);background:var(--card);padding:clamp(16px,2.4vw,30px) clamp(12px,2.4vw,30px) clamp(14px,2vw,22px)}
 .stops{position:relative;display:grid;grid-template-columns:repeat(5,1fr);align-items:start}
 .rail{position:absolute;left:0;right:0;top:6px;height:2px;background:rgba(18,25,28,.16)}
@@ -218,7 +251,7 @@ h1,h2,h3{margin:0;font-weight:800;letter-spacing:-.02em}
 .step-panel pre .c{color:#9fb3c8}
 @media (max-width:760px){.step-panel{grid-template-columns:1fr}}
 
-/* 003b 和 Agent 的对话（模拟示例） */
+/* 004b 和 Agent 的对话（模拟示例） */
 .dialog{margin:22px 0 0;border:1px solid var(--ink);background:var(--card)}
 .dialog-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid var(--ink)}
 .dialog-flag{font-family:var(--mono);font-size:.68rem;line-height:1.6;color:var(--ink);background:var(--baton);border:1px solid var(--ink);padding:1px 8px;border-radius:999px;white-space:nowrap}
@@ -242,7 +275,7 @@ h1,h2,h3{margin:0;font-weight:800;letter-spacing:-.02em}
 @media (min-width:521px){.line > :not(.who){grid-column:2}}
 @media (max-width:520px){.line{grid-template-columns:1fr;gap:2px}.line .who{padding-top:0}}
 
-/* 004 rules */
+/* 005 rules */
 .rule-grid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);gap:clamp(22px,4vw,56px);align-items:start}
 .rule-tiers{list-style:none;padding:0;margin:0 0 18px;border-top:2px solid var(--ink)}
 .rule-tiers li{padding:11px 0;border-bottom:1px solid var(--line);display:grid;grid-template-columns:120px 1fr;gap:14px;font-size:.92rem;color:var(--ink-2)}
@@ -267,7 +300,7 @@ h1,h2,h3{margin:0;font-weight:800;letter-spacing:-.02em}
 }
 @media (max-width:800px){.rule-grid{grid-template-columns:1fr}}
 
-/* 005 board & budget */
+/* 006 board & budget */
 .split{display:grid;grid-template-columns:1fr 1fr;gap:clamp(20px,3.4vw,44px)}
 .block h3{font-size:1.08rem;margin-bottom:10px}
 .block p{font-size:.92rem;color:var(--ink-2)}
@@ -288,14 +321,14 @@ h1,h2,h3{margin:0;font-weight:800;letter-spacing:-.02em}
 .budget-legend .pct{margin-left:auto;font-family:var(--mono);color:var(--steel)}
 @media (max-width:760px){.split{grid-template-columns:1fr}}
 
-/* 006 facts */
+/* 007 facts */
 .facts{margin:20px 0 0;border-top:2px solid var(--ink)}
 .facts div{display:grid;grid-template-columns:190px 1fr;gap:18px;padding:14px 0;border-bottom:1px solid var(--line)}
 .facts dt{font-weight:700;font-size:.95rem}
 .facts dd{margin:0;font-size:.92rem;color:var(--ink-2)}
 @media (max-width:640px){.facts div{grid-template-columns:1fr;gap:2px}}
 
-/* 007 start */
+/* 008 start */
 .start-steps{list-style:none;margin:22px 0 0;padding:0;display:grid;gap:26px}
 .start-steps li{display:grid;grid-template-columns:44px minmax(0,1fr);gap:14px;align-items:start}
 .start-steps .n{font-family:var(--mono);font-size:.8rem;color:var(--steel);padding-top:5px}
@@ -364,6 +397,7 @@ h1,h2,h3{margin:0;font-weight:800;letter-spacing:-.02em}
     </a>
     <nav class="nav" aria-label="页面导航">
       <a href="#why">问题</a>
+      <a href="#roles">身份</a>
       <a href="#pack">开工包</a>
       <a href="#handoff">交接</a>
       <a href="#rules">纪律</a>
@@ -381,16 +415,16 @@ h1,h2,h3{margin:0;font-weight:800;letter-spacing:-.02em}
   <div class="hero-grid">
     <div class="hero-copy">
       <h1><span>上一棒写的，</span><span>下一棒直接读。</span></h1>
-      <p class="lede">BatonBoard 是一个跑在本机的共享记忆 MCP 服务：开工一次拿全项目卡、纪律、蒸馏包和交接卡；收工一次落账。任何支持 MCP 的客户端，共用同一个 SQLite 文件。</p>
+      <p class="lede">BatonBoard 是一个跑在本机的多 Agent 工作流 MCP 服务：<b>主控</b>只出方案、开任务单，<b>Worker</b> 领单执行，<b>验收</b>只核对现场。三种身份、一套闭环；开工一次拿全上下文，收工一次落账，任何支持 MCP 的客户端共用同一个 SQLite 文件。</p>
       <div class="hero-actions">
         <a class="btn btn-solid" href="#start">快速开始</a>
-        <a class="btn btn-line" href="#handoff">看一次交接</a>
+        <a class="btn btn-line" href="#roles">看三个身份</a>
       </div>
       <ul class="hero-facts">
+        <li>3 个默认身份</li>
         <li>9 个核心工具</li>
         <li>零第三方依赖</li>
         <li>stdio · 无端口</li>
-        <li>MIT</li>
       </ul>
     </div>
 
@@ -415,29 +449,77 @@ h1,h2,h3{margin:0;font-weight:800;letter-spacing:-.02em}
   <div class="sec-inner">
     <span class="seq">seq 001</span>
     <div>
-      <h2>每次换人，<em>都要从头讲一遍。</em></h2>
-      <p class="lead">换个 Agent、撞上上下文上限、隔天再来——新会话不知道项目用哪个框架、上次接口怎么定、哪个坑不能踩，只能重新探索、重新解释。</p>
+      <h2>一个 Agent 大包大揽，<em>越干越“笨”。</em></h2>
+      <p class="lead">最早的版本就是一个单纯的共享记忆库：一个 Agent 读记忆、和人一对齐，然后自己发任务、自己领、自己做，全包。它什么都要看——上下文越滚越臃肿，模型明显变“笨”，成品打折；会话被迫一次次重开，记忆库灌满低信号内容，真正有用的事实反而沉底。</p>
 
       <div class="compare">
         <div class="before">
-          <p class="label">上下文留在聊天框里</p>
-          <p class="big">换个 Agent——<br>从头讲一遍。</p>
-          <p>聊天记录带不过去，文档会过期，收工的时候也没人写交接。</p>
+          <p class="label">一个 Agent 全包</p>
+          <p class="big">上下文膨胀，<br>自己验自己。</p>
+          <p>方案、执行、自检挤在同一个上下文里：会话反复重开，记忆库被噪音稀释，越做越糊。</p>
         </div>
         <div class="after">
-          <p class="label">上下文留在硬盘上</p>
-          <p class="big">换谁接棒——<br>先读，再干。</p>
-          <p>交接卡、决策、纪律、蒸馏包都躺在同一个 SQLite 文件里；下一棒 <code>session_open</code> 一次拿全。</p>
+          <p class="label">三种身份，一套闭环</p>
+          <p class="big">各看各的上下文，<br>各担各的责。</p>
+          <p>主控只出方案和任务单，Worker 只盯一件事，验收只认现场——库里每一条记录都对应一个真实动作。</p>
         </div>
       </div>
     </div>
   </div>
 </section>
 
-<!-- ===== 002 开工包 ===== -->
-<section class="sec" id="pack">
+<!-- ===== 002 三个身份 ===== -->
+<section class="sec" id="roles">
   <div class="sec-inner">
     <span class="seq">seq 002</span>
+    <div>
+      <h2>三个身份，<em>一个闭环。</em></h2>
+      <p class="lead">不只是共享记忆，更是一套分工的工作流：谁出方案、谁动手、谁核对，都写在流程里。每个身份只看自己该看的，也只担自己那一份责。</p>
+
+      <div class="roles">
+        <article class="role role-lead">
+          <p class="role-top"><span class="role-name">主控</span><span class="role-code">role="lead"</span></p>
+          <h3>只出方案，不碰文件</h3>
+          <p>接需求、出方案、把方案拆成任务单；读验收交来的【检验报告】，决定任务完结，还是再开一张跟进任务。</p>
+          <dl>
+            <div><dt>不碰</dt><dd>任何文件修改</dd></div>
+            <div><dt>对谁负责</dt><dd>项目负责人；并为 Worker 和验收的结果负责</dd></div>
+          </dl>
+        </article>
+        <article class="role role-worker">
+          <p class="role-top"><span class="role-name">Worker</span><span class="role-code">role="coder"</span></p>
+          <h3>领任务，执行，交付</h3>
+          <p>从任务板领单（可多个 Worker 并行），写 decision、推进度、收工交付——只盯自己这一张任务单。</p>
+          <dl>
+            <div><dt>不碰</dt><dd>别人领走的任务</dd></div>
+            <div><dt>对谁负责</dt><dd>验收</dd></div>
+          </dl>
+        </article>
+        <article class="role role-verify">
+          <p class="role-top"><span class="role-name">验收</span><span class="role-code">role="verifier"</span></p>
+          <h3>只核对，不干杂活</h3>
+          <p>对照任务单看现场：仓库改了没有、验收标准过没过、和 Worker 口径是否一致。不通过就写【检验报告】交给主控。</p>
+          <dl>
+            <div><dt>不碰</dt><dd>领任务、改代码、发任务</dd></div>
+            <div><dt>对谁负责</dt><dd>主控</dd></div>
+          </dl>
+        </article>
+      </div>
+
+      <div class="chain">
+        <p class="chain-line"><span class="cnode">Worker</span><span class="cedge">对验收负责</span><span class="cnode">验收</span><span class="cedge">对主控负责</span><span class="cnode">主控</span><span class="cedge">对项目负责人负责</span></p>
+        <p class="chain-note">Worker 或验收做不好，主控都跑不掉：<strong>主控负直接责任</strong>。</p>
+      </div>
+
+      <p class="roles-open"><b>身份开放，不是写死的枚举。</b><code>role</code> 在 <code>session_open</code> 里是自由字符串，主控 / Worker / 验收只是随仓库自带的三个默认身份（见 <code>BOOTSTRAP.md</code>、<code>GLOBAL_RULES.md</code>）。想加 <code>tester</code>、<code>ops</code>、<code>architect</code>——把职责边界写进项目纪律，用这个 <code>role</code> 开工即可，不用改代码。</p>
+    </div>
+  </div>
+</section>
+
+<!-- ===== 003 开工包 ===== -->
+<section class="sec" id="pack">
+  <div class="sec-inner">
+    <span class="seq">seq 003</span>
     <div>
       <h2>开工一次，拿到一整套。</h2>
       <p class="lead"><code>session_open</code> 默认返回精简开工包——只装开工真正要看的；要完整历史与交接细节，传 <code>full: true</code> 或直接 <code>search</code>。</p>
@@ -460,10 +542,10 @@ h1,h2,h3{margin:0;font-weight:800;letter-spacing:-.02em}
   </div>
 </section>
 
-<!-- ===== 003 交接 ===== -->
+<!-- ===== 004 交接 ===== -->
 <section class="sec" id="handoff">
   <div class="sec-inner">
-    <span class="seq">seq 003</span>
+    <span class="seq">seq 004</span>
     <div>
       <h2>一次交接，五个动作。</h2>
       <p class="lead">点每个节点，看这一棒具体做什么。接力棒停在谁手里，上下文就在谁手里。</p>
@@ -565,10 +647,10 @@ h1,h2,h3{margin:0;font-weight:800;letter-spacing:-.02em}
   </div>
 </section>
 
-<!-- ===== 004 纪律 ===== -->
+<!-- ===== 005 纪律 ===== -->
 <section class="sec" id="rules">
   <div class="sec-inner">
-    <span class="seq">seq 004</span>
+    <span class="seq">seq 005</span>
     <div class="rule-grid">
       <div>
         <h2>纪律不是写死的，<br>是长出来的。</h2>
@@ -589,10 +671,10 @@ h1,h2,h3{margin:0;font-weight:800;letter-spacing:-.02em}
   </div>
 </section>
 
-<!-- ===== 005 任务板 & 预算 ===== -->
+<!-- ===== 006 任务板 & 预算 ===== -->
 <section class="sec" id="board">
   <div class="sec-inner">
-    <span class="seq">seq 005</span>
+    <span class="seq">seq 006</span>
     <div>
       <h2>任务板是交接账本，不是权限系统。</h2>
       <div class="split">
@@ -632,10 +714,10 @@ h1,h2,h3{margin:0;font-weight:800;letter-spacing:-.02em}
   </div>
 </section>
 
-<!-- ===== 006 为什么这样 ===== -->
+<!-- ===== 007 为什么这样 ===== -->
 <section class="sec" id="design">
   <div class="sec-inner">
-    <span class="seq">seq 006</span>
+    <span class="seq">seq 007</span>
     <div>
       <h2>为什么它这么“轻”。</h2>
       <dl class="facts">
@@ -660,10 +742,10 @@ h1,h2,h3{margin:0;font-weight:800;letter-spacing:-.02em}
   </div>
 </section>
 
-<!-- ===== 007 快速开始 ===== -->
+<!-- ===== 008 快速开始 ===== -->
 <section class="sec" id="start">
   <div class="sec-inner">
-    <span class="seq">seq 007</span>
+    <span class="seq">seq 008</span>
     <div>
       <h2>三步，把接力棒交出去。</h2>
       <p class="lead">Python 3.11+，不装任何第三方包。</p>

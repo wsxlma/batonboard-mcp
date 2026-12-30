@@ -1,8 +1,8 @@
 # BatonBoard
 
-**Shared project memory and handoff MCP server for coding agents.**
+**A multi-agent workflow MCP server: shared memory, a task board, and a three-role loop that keeps everyone honest.**
 
-Any MCP-capable client — CLI, IDE, or desktop app — reads and writes the same local SQLite file: project brief, rules, task board, decisions, handoff cards, and digests. One process per client, one database, no daemon, no port, no cloud, no third-party dependencies.
+Not just a place to keep context. BatonBoard splits the work: a **Controller** plans and files tasks but never edits a file, **Workers** claim tasks and deliver, a **Verifier** checks the repo against every claim and reports back to the Controller. Every role shares one local SQLite file — project brief, rules, task board, decisions, handoffs, digests. Any MCP-capable client — CLI, IDE, or desktop app — reads and writes it: one process per client, one database, no daemon, no port, no cloud, no third-party dependencies.
 
 ![Version](https://img.shields.io/badge/version-1.0.0-blue)
 ![Python](https://img.shields.io/badge/python-3.11%2B-3b6ea5)
@@ -14,24 +14,39 @@ Any MCP-capable client — CLI, IDE, or desktop app — reads and writes the sam
 
 ---
 
-## The problem
+## Why not one agent doing everything?
 
-Every new session starts from zero. Switch agents, hit a context limit, come back tomorrow — and the next agent re-explores the repo, re-derives decisions, and asks you to explain the project again. Chat history doesn't survive the session; docs go stale; nobody writes the handoff when the session is over.
+The first version of this idea was a plain shared memory store: one agent reads it and then does everything itself. One alignment with a human, and it files its own tasks, claims them and executes them all — a one-agent show. It works until it doesn't:
 
-BatonBoard makes the handoff the default: **open a session → get the pack → claim work → log decisions → finish once**, all recorded in an append-only event log the next agent can read.
+- the context swells until the model gets noticeably dumber and the output quality drops;
+- sessions get reopened again and again just to get a clean context;
+- the memory fills with low-signal noise, and the few facts that matter get buried.
+
+BatonBoard keeps the shared memory and fixes the workflow: **three roles, one closed loop.** Each role reads only what it needs, stays inside its own boundary, and answers to somebody — so every row written to the store is a real step (a plan, a task, a decision, a handoff, an inspection report) instead of another paragraph of noise.
+
+## Three roles, one closed loop
 
 ```
-  Agent A                                shared SQLite                     Agent B
-  session_open ──────────────▶  projects · rules · digests  ◀──────────── session_open
-  task_claim   ──────────────▶  tasks (lease + CAS)          ◀──────────── task_claim
-  event_append ──────────────▶  events (append-only, FTS5)
-  task_finish  ──────────────▶  handoff card · dialog · digest · DONE
-                                        │
-                                        └──── becomes the next opening pack ────▶
+  Controller (lead) ──files a task──▶ task board ──claim──▶ Worker(s)
+       ▲                                                       │
+       │  verdict: close the task, or file a follow-up         │ task_finish (handoff + digest)
+       │                                                       ▼
+  Verifier (verifier) ◀──checks repo vs claim──────── repo + task board
 ```
+
+| Role | Does | Doesn't | Answers to |
+|---|---|---|---|
+| **Controller** (`lead`) | reads the brief, makes the plan, files task tickets; reads the Verifier's inspection report, then closes the task or files a follow-up | edit any file | the project owner — and carries direct responsibility for the Workers and the Verifier |
+| **Worker** (`coder`, `tester`, …) | claims a task from the board, executes it, logs decisions, signs off with one `task_finish` | touch another Worker's task | the Verifier |
+| **Verifier** (`verifier`) | walks the actual repo and cross-checks it against the task board, the acceptance criteria and the Worker's claims; passes with evidence, or files a 【检验报告】 (inspection report) to the Controller | claim dev work, edit code, file tasks | the Controller |
+
+Accountability runs one way and never skips a level: **Worker → Verifier → Controller → project owner.** If a Worker or the Verifier does a bad job, the Controller owns it.
+
+**Roles are open, not an enum.** `role` is a free-form string in `session_open`; the three roles above are only the defaults shipped in [BOOTSTRAP.md](BOOTSTRAP.md) and [GLOBAL_RULES.md](GLOBAL_RULES.md). To add a fourth one — `tester`, `ops`, `architect` — write its charter into your project rules (`rules_propose` → human `admin.py approve`) and open a session with that `role`. No code changes.
 
 ## What you get
 
+- **A three-role workflow by default.** Controller plans, Workers execute, Verifier audits — with a one-way accountability chain instead of one agent doing everything in one bloated context.
 - **One opening call.** `session_open` returns the project card, the merged rules (global + project), the latest digest, the last handoff card, live repo facts, and your incremental cursor `last_seq`.
 - **Disciplines that grow themselves.** `decision` events are mined for durable rules (`INFERRED`); a human can promote them to `APPROVED` with one CLI command. Two layers: a global baseline plus per-project additions.
 - **A task board, not a permission system.** Tasks are split by parallelizable module, carry `description` / `acceptance` / `priority` / `depends_on`, and are claimed atomically with leases and compare-and-swap.
@@ -60,17 +75,18 @@ Also registered: MCP resources `project://<id>/brief`, `project://<id>/rules`, `
 
 ## A session, end to end
 
-1. **Open.** `session_open(agent_id="codex-01", role="coder")` → `handle`, opening pack, `last_seq`.
-2. **Claim.** `task_claim(handle)` → the highest-priority TODO whose dependencies are done, with a lease.
-3. **Work.** Before changing an interface or version, `event_append(type="decision", body="...")`. Stuck? `blocker`. Old conclusion wrong? `correction` with a ref to the original `seq`.
-4. **Finish once.**
+1. **Controller opens.** `session_open(agent_id="lead-01", role="lead")` → reads the brief, digest and repo facts; writes the plan as a `decision`; files tasks with `task_create` (description + acceptance). It does not edit files.
+2. **Worker opens.** `session_open(agent_id="codex-01", role="coder")` → `handle`, opening pack, `last_seq`; then `task_claim(handle)` takes the highest-priority TODO whose dependencies are done, with a lease.
+3. **Worker works.** Before changing an interface or version, `event_append(type="decision", body="...")`. Stuck? `blocker`. Old conclusion wrong? `correction` with a ref to the original `seq`.
+4. **Worker finishes once.**
    ```
    task_finish(handle, result_ref="a1b2c3d", summary="…", next_actions=["…"],
                messages=[{role:"user", text:"…"}, {role:"assistant", text:"…"}],
                digest="## State …", artifacts=["dist/app.tar.gz"])
    ```
    The server writes the dialog, the handoff card, the digest, registers artifacts, and marks the task `DONE`.
-5. **Next agent.** Calls `session_open` and gets the handoff card, recent decisions/blockers, and the digest without being told anything.
+5. **Verifier inspects.** `session_open(agent_id="audit-01", role="verifier")` → `task_board(status="ALL")` → walks the repo and compares it against the acceptance criteria and the Worker's claims. Passes with evidence, or files a 【检验报告】 (inspection report) via `event_append(type="blocker", task_id=...)` — it does not edit code or file tasks.
+6. **Controller decides.** Reads the report in `context_pack.blockers`; closes the task or files a follow-up. The next Worker's `session_open` picks up the handoff card, recent decisions/blockers and the digest without being told anything.
 
 ### The finish gate
 
@@ -204,6 +220,7 @@ batonboard-mcp/
 
 | Project | Closest idea | Where BatonBoard differs |
 |---|---|---|
+| Plain shared-memory MCP (one agent in charge) | context survives between sessions | one agent plans, codes and self-reviews in one swelling context; BatonBoard splits it into Controller / Worker / Verifier |
 | `modelcontextprotocol/servers` memory | knowledge graph in a JSONL file | entity memory, no project / task / rules workflow |
 | Basic Memory | Markdown notes + SQLite index | personal knowledge base, not a multi-agent handoff protocol |
 | claude-mem | auto-captures sessions, compresses with an LLM | observation memory; no task board, finish gate, or rules |
@@ -213,6 +230,7 @@ batonboard-mcp/
 ## Caveats
 
 - BatonBoard does not inject anything by itself. The client must expose the tools and the first message must call `session_open` — otherwise it looks connected but the agent starts from zero.
+- The role split is a convention carried by the `role` field and the shipped rules text, not a server-enforced permission system: nothing in the code stops a `lead` from editing a file. The server records who did what; the discipline keeps each role in its lane.
 - It does not read your code. Implementation facts are read from `repo_path`; only what agents log is searchable.
 - No cross-machine sync, no multi-user auth: it trusts the local filesystem.
 - Search is keyword-based (FTS5), not semantic.
