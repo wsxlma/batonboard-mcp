@@ -183,9 +183,7 @@ python doctor.py       # 本机环境检查清单
 }
 ```
 
-**然后把第一句固定下来**——写进客户端的系统提示，或新任务第一句：
-
-> 开工先调用 batonboard 的 `session_open`，`agent_id` 填你的标识，`role` 填你的角色。没调到 `session_open` 就不要开始写代码。
+**连接器装好就生效。** BatonBoard 在 MCP 握手中自动下发开工指引（`BOOTSTRAP.md`），Agent 会自己调用 `session_open` 读身份卡、任务板和纪律，不需要再手写系统提示词。现在打开对话，发第一条消息试试——比如“帮我修一下搜索缓存串数据的问题，能不动公开接口就别动。”
 
 ### 配置你的项目
 
@@ -268,7 +266,7 @@ batonboard-mcp/
 
 ## 注意事项
 
-- BatonBoard 不会自动注入任何东西：客户端必须暴露工具，且第一句就要调 `session_open`，否则看着连上了，Agent 还是从零开始。
+- BatonBoard 在 MCP 握手的 `instructions` 里自动下发开工指引，客户端只需把工具暴露给模型。若某个极简客户端不展示服务端 `instructions`，补一句“先调用 batonboard 的 `session_open`”即可。
 - 角色边界在 MCP 工具面上生效，不是文件系统沙箱：`role_guard` 会按 `role_policy` 对越权工具调用警告（默认）或拒绝（`strict`），比如主控领任务、Worker 发单；但服务端拦不住 Agent 在工具之外直接改文件。服务端记录谁做了什么，纪律和验收负责让每个身份待在各自的边界里。
 - 验收报告不会主动推送消息：主控通过 `session_open`、`task_board(status="ALL")` 或 `admin.py trace` 看到 `review.verdict == "fail"` 与 blocker 事件后裁决。
 - 它不替你读代码：实现事实去 `repo_path` 看；能搜到的只有 Agent 写进库里的内容。

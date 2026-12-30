@@ -183,9 +183,7 @@ python doctor.py       # checklist for your local setup
 }
 ```
 
-**Then make the first call mandatory** — put this in the client's system prompt or say it first:
-
-> Before doing anything else, call batonboard's `session_open` with `agent_id` = your name and `role` = your role. Don't write code until it returns.
+**Connected means ready.** BatonBoard ships its working guide (`BOOTSTRAP.md`) as the MCP handshake `instructions`, so the agent calls `session_open` on its own to load its role card, the task board and the rules — no hand-written system prompt needed. Open a conversation and send your first message — for example, “Fix the search cache leaking across scopes; keep the public API unchanged if you can.”
 
 ### Configure your project
 
@@ -268,7 +266,7 @@ batonboard-mcp/
 
 ## Caveats
 
-- BatonBoard does not inject anything by itself. The client must expose the tools and the first message must call `session_open` — otherwise it looks connected but the agent starts from zero.
+- BatonBoard sends its working guide automatically as the MCP handshake `instructions`; the client only has to expose the tools. If a minimal client does not surface server `instructions`, add one line: “Call batonboard's `session_open` first.”
 - Role boundaries are enforced on the MCP tool surface, not on your filesystem: `role_guard` warns (default) or refuses (`strict`) out-of-lane tool calls such as a Controller claiming a task or a Worker filing one, but nothing stops an agent from editing files outside the server. The server records who did what; the discipline and the Verifier keep each role in its lane.
 - Acceptance reports do not push notifications: the Controller sees `review.verdict == "fail"` and blocker events via `session_open`, `task_board(status="ALL")`, or `admin.py trace`.
 - It does not read your code. Implementation facts are read from `repo_path`; only what agents log is searchable.
